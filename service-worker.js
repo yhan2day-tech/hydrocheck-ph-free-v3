@@ -1,15 +1,16 @@
-const CACHE_NAME = "hydrocheck-ph-free-v3-cache-5";
+const CACHE_NAME = "hydrocheck-ph-free-v3-cache-6";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=3.2.0",
+  "./styles.css?v=3.3.0",
   "./manifest.webmanifest",
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./src/app.js?v=3.2.0",
-  "./src/core.js?v=3.2.0",
-  "./src/storage.js?v=3.2.0"
+  "./src/app.js?v=3.3.0",
+  "./src/core.js?v=3.3.0",
+  "./src/storage.js?v=3.3.0",
+  "./src/harvest-orders.js?v=3.3.0"
 ];
 
 self.addEventListener("install", (event) => {
@@ -20,7 +21,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
+      Promise.all(keys.filter((key) => key.startsWith("hydrocheck-ph-free-v3-cache-") && key !== CACHE_NAME).map((key) => caches.delete(key)))
     )
   );
   self.clients.claim();
