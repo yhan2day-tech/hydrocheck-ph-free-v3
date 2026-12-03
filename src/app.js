@@ -20,11 +20,14 @@ import {
   summarizeHarvestSchedule,
   todayISO,
   uid
-} from "./core.js?v=3.2.0";
-import { clearState, loadState, saveState } from "./storage.js?v=3.2.0";
+} from "./core.js?v=3.3.0";
+import { clearState, loadState, saveState } from "./storage.js?v=3.3.0";
+
+import { applyOrderAction, harvestWeek, renderOrderPlanner } from "./harvest-orders.js?v=3.3.0";
 
 const VIEWS = [
   ["dashboard", "Dashboard"],
+  ["orders", "Harvest Orders"],
   ["setups", "Setups"],
   ["log", "Weekly Log"],
   ["recommendations", "Actions"],
@@ -45,6 +48,8 @@ let selectedSetupId = "";
 let editingSetupId = "";
 let dashboardWeeks = 8;
 let harvestSchedule = [];
+let selectedOrderWeek = "";
+let orderWritePending = false;
 let draftSensor = null;
 let deferredInstallPrompt = null;
 
@@ -79,7 +84,7 @@ function bindGlobalEvents() {
   window.addEventListener("storage", (event) => {
     if (!HARVEST_STORAGE_KEYS.includes(event.key)) return;
     harvestSchedule = loadHarvestSchedule();
-    if (activeView === "dashboard") render();
+    if (activeView === "dashboard" || activeView === "orders") render();
   });
 
   window.addEventListener("beforeinstallprompt", (event) => {
@@ -107,6 +112,7 @@ function render() {
   renderNav();
   const renderers = {
     dashboard: renderDashboard,
+    orders: () => renderOrderPlanner(state.harvestOrderPlan, selectedOrderWeek, harvestSchedule, todayISO()),
     setups: renderSetups,
     log: renderWeeklyLog,
     recommendations: renderRecommendations,
@@ -153,6 +159,9 @@ function handleClick(event) {
     render();
   }
   if (action === "open-harvest") window.location.href = HARVEST_TRACKER_URL;
+  if (action === "harvest-fill" || action === "harvest-cancel") {
+    commitOrderEdit({ type: action === "harvest-fill" ? "fill" : "cancel", ref: id });
+  }
   if (action === "delete-log") deleteLog(id);
   if (action === "use-sensor") useSensorAsDraft(id);
   if (action === "delete-sensor") deleteSensor(id);
@@ -175,6 +184,10 @@ async function handleSubmit(event) {
   if (formId === "sensor-form") await saveSensor(form);
   if (formId === "sensor-import-form") await importSensors(form);
   if (formId === "reminder-form") await saveReminder(form);
+  const orderTypes = { "harvest-yield-form":"yield", "harvest-pack-form":"pack", "harvest-reserve-form":"reserve" };
+  if (Object.hasOwn(orderTypes, formId)) {
+    await commitOrderEdit({ ...Object.fromEntries(new FormData(form)), type: orderTypes[formId] });
+  }
 }
 
 async function handleChange(event) {
@@ -197,8 +210,32 @@ async function handleChange(event) {
     render();
   }
 
+  if (target.id === "harvest-week-pick" || target.id === "harvest-week-date") {
+    const date = harvestWeek(target.value);
+    if (!date) return toast("Choose a valid date.");
+    selectedOrderWeek = date;
+    render();
+  }
+
   if (target.id === "restore-file") {
     await importBackup(target.files?.[0]);
+  }
+}
+
+async function commitOrderEdit(action) {
+  if (orderWritePending) return;
+  orderWritePending = true;
+  try {
+    const date = selectedOrderWeek || todayISO();
+    const next = { ...state, harvestOrderPlan: applyOrderAction(state.harvestOrderPlan, { ...action, date }) };
+    await saveState(next);
+    state = next;
+    render();
+    toast("Harvest plan saved on this device.");
+  } catch (error) {
+    toast(error?.message || "Could not save the harvest plan.");
+  } finally {
+    orderWritePending = false;
   }
 }
 
@@ -272,7 +309,7 @@ function renderDashboard() {
           <h2>Harvest outlook</h2>
           <p>Expected dates from the separate Harvest Tracker app</p>
         </div>
-        <button class="btn small" data-action="open-harvest" type="button">Open tracker</button>
+        <div><button class="btn small" data-view="orders" type="button">Plan orders</button> <button class="btn small" data-action="open-harvest" type="button">Open tracker</button></div>
       </div>
       ${harvestSchedule.length ? `
         ${harvestLoadBars(harvest.scheduled)}
